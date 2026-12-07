@@ -13,6 +13,18 @@ export type ImageFileItem = {
   size: number;
   previewUrl: string;
   rotation?: number;
+  cropData?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  scanData?: {
+    corners: { x: number; y: number }[];
+    perspectiveTransformed: boolean;
+  };
+  enhancement?: 'original' | 'color' | 'grayscale' | 'blackwhite' | 'enhance';
+  processedFile?: File;
 };
 
 export type SplitRange = {
