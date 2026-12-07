@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Camera, Images, RotateCw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, Crop, Images, RotateCw, Trash2, X, Scan } from "lucide-react";
 import { toast } from "sonner";
 import { PdfToolLayout } from "@/components/pdf/pdf-tool-layout";
 import { FileUpload } from "@/components/pdf/file-upload";
@@ -21,6 +21,8 @@ import type { PhotoPdfQuality } from "@/types/conversion";
 import { useT } from "@/components/i18n/language-provider";
 import { CameraScannerModal } from "@/components/scanner/camera-scanner-modal";
 import { SourceSelectionModal } from "@/components/scanner/source-selection-modal";
+import { ImageCropModal } from "@/components/image/image-crop-modal";
+import { DocumentScannerModal } from "@/components/image/document-scanner-modal";
 
 export function PhotoToPdfClient() {
   const t = useT();
@@ -29,6 +31,9 @@ export function PhotoToPdfClient() {
   const [quality, setQuality] = useState<PhotoPdfQuality>("medium");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [sourceSelectionOpen, setSourceSelectionOpen] = useState(false);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -154,6 +159,78 @@ export function PhotoToPdfClient() {
     remove(id);
   };
 
+  const handleCropClick = (id: string) => {
+    setSelectedItemId(id);
+    setCropModalOpen(true);
+  };
+
+  const handleCropApply = (cropData: { x: number; y: number; width: number; height: number }) => {
+    if (!selectedItemId) return;
+    const item = items.find((row) => row.id === selectedItemId);
+    if (!item) return;
+
+    // Apply crop to image
+    const canvas = document.createElement("canvas");
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = cropData.width;
+      canvas.height = cropData.height;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, cropData.x, cropData.y, cropData.width, cropData.height, 0, 0, cropData.width, cropData.height);
+        canvas.toBlob((blob) => {
+          if (blob) {
+            const processedFile = new File([blob], item.name, { type: "image/jpeg" });
+            // Update item with processed file and crop data
+            const updatedItem = {
+              ...item,
+              file: processedFile,
+              processedFile,
+              cropData,
+              previewUrl: URL.createObjectURL(blob),
+            };
+            // Replace in queue
+            remove(item.id);
+            add([updatedItem]);
+            toast.success("Image cropped successfully");
+          }
+        }, "image/jpeg", 0.92);
+      }
+    };
+    img.src = item.previewUrl;
+    setCropModalOpen(false);
+    setSelectedItemId(null);
+  };
+
+  const handleScanClick = (id: string) => {
+    setSelectedItemId(id);
+    setScanModalOpen(true);
+  };
+
+  const handleScanApply = (processedFile: File, scanData: { corners: { x: number; y: number }[]; perspectiveTransformed: boolean; enhancement: string }) => {
+    if (!selectedItemId) return;
+    const item = items.find((row) => row.id === selectedItemId);
+    if (!item) return;
+
+    const updatedItem = {
+      ...item,
+      file: processedFile,
+      processedFile,
+      scanData: {
+        corners: scanData.corners,
+        perspectiveTransformed: scanData.perspectiveTransformed,
+      },
+      enhancement: scanData.enhancement as 'original' | 'color' | 'grayscale' | 'blackwhite' | 'enhance',
+      previewUrl: URL.createObjectURL(processedFile),
+    };
+
+    remove(item.id);
+    add([updatedItem]);
+    toast.success("Document scanned successfully");
+    setScanModalOpen(false);
+    setSelectedItemId(null);
+  };
+
   const convert = async () => {
     if (items.length === 0) {
       toast.error(t("errors.uploadImageFirst"));
@@ -163,7 +240,7 @@ export function PhotoToPdfClient() {
     try {
       const bytes = await imagesToPdf(
         items.map((item) => ({
-          file: item.file,
+          file: item.processedFile || item.file,
           rotation: item.rotation || 0,
         })),
         { quality },
@@ -237,6 +314,25 @@ export function PhotoToPdfClient() {
             onSelectPhotos={handleSelectPhotos}
             onSelectGallery={handleSelectGallery}
           />
+          <ImageCropModal
+            isOpen={cropModalOpen}
+            onClose={() => {
+              setCropModalOpen(false);
+              setSelectedItemId(null);
+            }}
+            onApply={handleCropApply}
+            imageUrl={selectedItemId ? items.find((i) => i.id === selectedItemId)?.previewUrl || "" : ""}
+          />
+          <DocumentScannerModal
+            isOpen={scanModalOpen}
+            onClose={() => {
+              setScanModalOpen(false);
+              setSelectedItemId(null);
+            }}
+            onApply={handleScanApply}
+            imageUrl={selectedItemId ? items.find((i) => i.id === selectedItemId)?.previewUrl || "" : ""}
+            originalFile={selectedItemId ? items.find((i) => i.id === selectedItemId)?.file || new File([], "") : new File([], "")}
+          />
         </div>
 
         {items.length === 0 ? (
@@ -309,6 +405,28 @@ export function PhotoToPdfClient() {
                         {item.name}
                       </p>
                       <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-primary hover:bg-primary/10"
+                          aria-label={`Crop ${item.name}`}
+                          title="Crop"
+                          disabled={loading}
+                          onClick={() => handleCropClick(item.id)}
+                        >
+                          <Crop className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-primary hover:bg-primary/10"
+                          aria-label={`Scan ${item.name}`}
+                          title="Document Scan"
+                          disabled={loading}
+                          onClick={() => handleScanClick(item.id)}
+                        >
+                          <Scan className="h-4 w-4" />
+                        </Button>
                         <Button
                           variant="ghost"
                           size="icon"
