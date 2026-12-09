@@ -8,6 +8,7 @@ import { Footer } from "@/components/layout/footer";
 import { GoogleAnalytics } from "@/components/analytics/google-analytics";
 import { APP_DESCRIPTION, APP_NAME } from "@/lib/constants";
 import { SITE_URL } from "@/lib/metadata";
+import { Analytics } from "@vercel/analytics/next";
 
 const geistSans = localFont({
   src: "./fonts/GeistVF.woff",
@@ -148,6 +149,7 @@ export default function RootLayout({
             <Footer />
           </div>
         </Providers>
+        <Analytics />
       </body>
     </html>
   );
